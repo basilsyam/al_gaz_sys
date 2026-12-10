@@ -1,0 +1,1 @@
+Use src/ui.tsx and semantic Tailwind tokens in src/style.css. Cairo is bundled locally. Keep identifiers as strings, normalize digits before lookup, and keep payment, cylinder and synchronization statuses separate. Use native dialog focus management and text labels with status colors.

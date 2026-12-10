@@ -1,0 +1,35 @@
+import { test, expect } from "@playwright/test";
+import { randomUUID as id } from "node:crypto";
+test.use({ channel: "msedge", baseURL: process.env.TEST_URL });
+test.skip(!process.env.TEST_URL, "requires isolated fixture");
+test("admin manages transfer options and reviews a worker's provisional intake", async ({ request, page }) => {
+  let token = "";
+  const call = async (path:string, data?:object) => { const r=await request.fetch('/api/v1/'+path,{method:data?'POST':'GET',headers:{Authorization:'Bearer '+token},data}); expect(r.ok(),path+' '+r.status()).toBeTruthy();return r.json(); };
+  const login=async (username:string)=>{token=(await call('login',{username,password:username==='admin'?'Admin123!':'Worker123!'})).access};
+  const device=id(); await login('admin');
+  await call('admin/transfer-option',{key:id(),device,action:'add',name:'محفظة اختبار'});
+  const option=(await call('catalog')).transferOptions.find((x:{name:string})=>x.name==='محفظة اختبار'); expect(option.active).toBe(true);
+  await login('worker1'); expect((await call('sync/pull?cursor=-1')).transferOptions).toContainEqual(option);
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg'));
+  const p={kind:'provisional',key:id(),device,actor:'1',branch:'1',batch:'1',member:id(),name:'مواطن تجريبي',national:'999999999',phone:'0590000000',notes:'الاسم غير موجود',photo:id(),at:new Date().toISOString(),image};
+  expect((await call('provisional',p)).accepted).toBe(true); expect((await call('provisional',p)).accepted).toBe(true);
+  await login('admin');const list=await call('admin/ledger?kind=provisionals&batch=1'); expect(list.total).toBe(1);expect(list.rows[0].reviewed).toBe(false);
+  expect((await call('photo?id='+p.photo)).image).toBe(image);
+  await call('admin/provisional-review',{id:p.key,key:id(),device,note:'تمت مراجعة الحالة'});
+  expect((await call('admin/ledger?kind=provisionals&batch=1')).rows[0].reviewNote).toBe('تمت مراجعة الحالة');
+  await call('admin/transfer-option',{key:id(),device,action:'toggle',id:option.id});
+  expect((await call('catalog')).transferOptions.find((x:{id:string})=>x.id===option.id).active).toBe(false);
+});
+test("worker can save a provisional photo offline and send it after reconnecting", async ({ page, context }) => {
+  test.setTimeout(90000);
+  await page.goto('/login'); await page.locator('[name=username]').fill('worker1'); await page.locator('[name=password]').fill('Worker123!'); await page.getByRole('button',{name:'تسجيل الدخول'}).click();
+  await page.getByRole('button',{name:'استلام مؤقت لشخص غير موجود في الكشف'}).waitFor();
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true)); await page.reload();
+  await page.getByRole('button',{name:'استلام مؤقت لشخص غير موجود في الكشف'}).waitFor(); await context.setOffline(true);
+  await page.getByRole('button',{name:'استلام مؤقت لشخص غير موجود في الكشف'}).click();
+  await page.locator('[name=name]').fill('تجربة دون اتصال'); await page.locator('[name=national]').fill('٩٩٩٩٩٩٩٩٨'); await page.locator('[name=phone]').fill('0590000000'); await page.locator('[name=notes]').fill('لم يظهر الاسم');
+  const image=await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
+  await page.getByLabel('اختيار صورة من الجهاز').setInputFiles({name:'gas.jpg',mimeType:'image/jpeg',buffer:Buffer.from(image,'base64')});
+  await page.locator('img.cylinder').waitFor(); await page.getByRole('button',{name:'حفظ للمراجعة'}).click(); await expect(page.locator('dialog')).toHaveCount(0); await expect(page.locator('.sync')).toContainText('معلّقة 1');
+  await page.reload(); await expect(page.locator('.sync')).toContainText('معلّقة 1'); await context.setOffline(false); await expect(page.locator('.sync')).toContainText('معلّقة 0',{timeout:30000});
+});

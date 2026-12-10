@@ -1,0 +1,25 @@
+import { test, expect } from "@playwright/test";
+test.use({ channel: "msedge", baseURL: process.env.TEST_URL });
+test.skip(!process.env.TEST_URL, "requires isolated fixture");
+test("admin receives and delivers a cylinder", async ({ page }) => {
+  test.setTimeout(90000);
+  await page.goto("/login");
+  await page.locator('[name="username"]').fill("admin");
+  await page.locator('[name="password"]').fill("Admin123!");
+  await page.getByRole("button", { name: "تسجيل الدخول" }).click();
+  await page.waitForURL("**/admin/dashboard");
+  await page.getByRole("searchbox").fill("0000000000");
+  await page.getByRole("button", { name: "عرض", exact: true }).click();
+  await page.getByRole("button", { name: "استلام الجرة الفارغة", exact: true }).click();
+  await page.locator('select[name="branch"]').selectOption("1");
+  const image = await page.evaluate(() => document.createElement("canvas").toDataURL("image/jpeg").split(",")[1]);
+  await page.getByLabel("اختيار صورة من الجهاز").setInputFiles({ name: "gas.jpg", mimeType: "image/jpeg", buffer: Buffer.from(image, "base64") });
+  await page.locator("img.cylinder").waitFor();
+  await page.getByRole("button", { name: "تأكيد استلام الجرة الفارغة" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "عرض", exact: true }).click();
+  await page.getByRole("button", { name: "تسليم الجرة المعبأة", exact: true }).click();
+  await page.getByRole("button", { name: "تأكيد تسليم الجرة معبأة" }).click();
+  await expect(page.locator("dialog")).toHaveCount(0);
+  await expect(page.getByRole("table").first().getByText("تم تسليم الجرة المعبأة")).toBeVisible();
+});
